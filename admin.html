@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>FMD Admin — товары</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #ffffff);
+    --secondary-bg: var(--tg-theme-secondary-bg-color, #f4f4f5);
+    --text: var(--tg-theme-text-color, #111111);
+    --hint: var(--tg-theme-hint-color, #8a8a8e);
+    --link: var(--tg-theme-link-color, #2481cc);
+    --button: var(--tg-theme-button-color, #2481cc);
+    --button-text: var(--tg-theme-button-text-color, #ffffff);
+    --destructive: var(--tg-theme-destructive-text-color, #cc2929);
+    --section-separator: var(--tg-theme-section-separator-color, #e5e5e5);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 0 16px 32px;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 16px; line-height: 1.45;
+    -webkit-tap-highlight-color: transparent;
+  }
+  h1 { font-size: 20px; margin: 16px 0 4px; }
+  .subtitle { color: var(--hint); font-size: 14px; margin: 0 0 16px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+  .tab {
+    flex: 1; padding: 10px; text-align: center; border-radius: 12px;
+    background: var(--secondary-bg); color: var(--text);
+    font-size: 15px; font-weight: 600; cursor: pointer; border: none;
+  }
+  .tab.active { background: var(--button); color: var(--button-text); }
+  .card {
+    background: var(--secondary-bg); border-radius: 14px;
+    padding: 14px; margin-bottom: 12px;
+  }
+  .card h2 { font-size: 15px; margin: 0 0 10px; color: var(--hint); text-transform: uppercase; letter-spacing: .04em; }
+  label { display: block; font-size: 13px; color: var(--hint); margin: 12px 0 4px; }
+  label:first-child { margin-top: 0; }
+  select, input[type="text"], input[type="number"], input[type="url"] {
+    width: 100%; padding: 11px 12px; font-size: 16px;
+    border: 1px solid var(--section-separator); border-radius: 10px;
+    background: var(--bg); color: var(--text); outline: none;
+  }
+  select:focus, input:focus { border-color: var(--link); }
+  .row { display: flex; gap: 10px; }
+  .row > * { flex: 1; }
+  .btn {
+    width: 100%; padding: 13px; margin-top: 14px;
+    border: none; border-radius: 12px; font-size: 16px; font-weight: 600;
+    background: var(--button); color: var(--button-text); cursor: pointer;
+  }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.secondary { background: var(--secondary-bg); color: var(--text); }
+  .btn.danger { background: transparent; color: var(--destructive); border: 1px solid var(--destructive); }
+  .hint { font-size: 13px; color: var(--hint); margin-top: 6px; }
+  .error {
+    background: #fdecea; color: #8f1d1d; border-radius: 10px;
+    padding: 10px 12px; margin: 12px 0; font-size: 14px; display: none;
+  }
+  .error.show { display: block; }
+  .ok {
+    background: #e6f4ea; color: #137333; border-radius: 10px;
+    padding: 10px 12px; margin: 12px 0; font-size: 14px; display: none;
+  }
+  .ok.show { display: block; }
+  .kv { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 15px; }
+  .kv span:first-child { color: var(--hint); }
+  .kv span:last-child { text-align: right; font-weight: 600; }
+  .kv .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 14px; }
+  .warn { color: #9a6a00; font-size: 14px; margin-top: 8px; }
+  .hidden { display: none !important; }
+  .item {
+    padding: 12px; border-radius: 12px; background: var(--secondary-bg);
+    margin-bottom: 8px; cursor: pointer;
+  }
+  .item .name { font-weight: 600; font-size: 15px; }
+  .item .meta { color: var(--hint); font-size: 13px; margin-top: 2px; }
+  .item .price { font-weight: 600; margin-top: 2px; }
+  .toggle-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; }
+  .toggle-row .lbl { font-size: 15px; }
+  .switch { position: relative; width: 52px; height: 32px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; inset: 0; border-radius: 32px; cursor: pointer;
+    background: #ccc; transition: .2s;
+  }
+  .slider:before {
+    content: ""; position: absolute; width: 26px; height: 26px; left: 3px; top: 3px;
+    background: #fff; border-radius: 50%; transition: .2s;
+    box-shadow: 0 1px 3px rgba(0,0,0,.3);
+  }
+  .switch input:checked + .slider { background: #34c759; }
+  .switch input:checked + .slider:before { transform: translateX(20px); }
+  .spinner { text-align: center; color: var(--hint); padding: 24px 0; }
+</style>
+</head>
+<body>
+  <h1>🛠 FMD Admin</h1>
+  <p class="subtitle">Добавление и правка товаров каталога</p>
+
+  <div id="noTelegram" class="error">Откройте эту страницу из Telegram-бота @FMDShopAdmin_bot — иначе не получится проверить вашу подпись.</div>
+  <div id="loading" class="spinner">Загружаю каталог…</div>
+  <div id="error" class="error"></div>
+  <div id="ok" class="ok"></div>
+
+  <div id="app" class="hidden">
+    <div class="tabs">
+      <button class="tab active" id="tabAdd" onclick="switchTab('add')">➕ Добавить</button>
+      <button class="tab" id="tabEdit" onclick="switchTab('edit')">✏️ Редактировать</button>
+    </div>
+
+    <!-- ============ ADD ============ -->
+    <div id="viewAdd">
+      <div class="card">
+        <h2>Новый товар</h2>
+        <label>Категория</label>
+        <select id="addCategory" onchange="onCategoryChange()"></select>
+
+        <label>Модель</label>
+        <select id="addModel" onchange="onModelChange()"></select>
+        <input type="text" id="addModelOther" class="hidden" placeholder="Например: iPhone 19 Pro Max" style="margin-top:8px">
+
+        <div id="simBlock" class="hidden">
+          <label>SIM</label>
+          <select id="addSim">
+            <option value="(e-sim)">e-sim</option>
+            <option value="(sim+e-sim)">sim+e-sim</option>
+            <option value="(2sim)">2sim</option>
+          </select>
+        </div>
+
+        <div id="connBlock" class="hidden">
+          <label>Связь</label>
+          <select id="addConn">
+            <option value="(Wi-Fi)">Wi-Fi</option>
+            <option value="(LTE)">LTE</option>
+            <option value="(Cellular)">Cellular</option>
+          </select>
+        </div>
+
+        <label id="memoryLabel">Память / размер</label>
+        <select id="addMemory" onchange="onMemoryChange()"></select>
+        <input type="text" id="addMemoryOther" class="hidden" placeholder="Например: 256 GB или 44 mm" style="margin-top:8px">
+
+        <label>Цвет</label>
+        <select id="addColor" onchange="onColorChange()"></select>
+        <input type="text" id="addColorOther" class="hidden" placeholder="Например: Midnight (S/M)" style="margin-top:8px">
+
+        <div class="row">
+          <div>
+            <label>Цена поставщика, $</label>
+            <input type="number" id="addPrice" min="0" step="1" inputmode="decimal" placeholder="279">
+          </div>
+          <div>
+            <label>Наличие</label>
+            <select id="addStock">
+              <option>В наличии</option>
+              <option>Нет в наличии</option>
+              <option>Под заказ</option>
+            </select>
+          </div>
+        </div>
+
+        <label>Фото (ссылка, необязательно)</label>
+        <input type="url" id="addPhoto" placeholder="https://…">
+      </div>
+
+      <button class="btn" id="btnPreview" onclick="doPreview()">Проверить →</button>
+
+      <div id="previewCard" class="card hidden" style="margin-top:12px">
+        <h2>Предпросмотр</h2>
+        <div id="previewBody"></div>
+        <div id="previewWarn"></div>
+        <label>ID товара <span class="hint">(можно поправить)</span></label>
+        <input type="text" id="previewId" class="mono">
+        <button class="btn" id="btnAdd" onclick="doAdd()">✅ Добавить товар</button>
+        <button class="btn secondary" onclick="hidePreview()">← Изменить данные</button>
+      </div>
+
+      <div id="addSuccess" class="card hidden" style="margin-top:12px">
+        <h2>Готово ✅</h2>
+        <div id="addSuccessBody"></div>
+        <button class="btn" onclick="resetAddForm()">➕ Добавить ещё</button>
+      </div>
+    </div>
+
+    <!-- ============ EDIT ============ -->
+    <div id="viewEdit" class="hidden">
+      <div class="card">
+        <h2>Найти товар</h2>
+        <input type="text" id="editSearch" placeholder="Например: SE 3 44 или 17 Pro Max 512" oninput="onEditSearch()">
+        <div class="hint">Начните вводить модель, память или цвет — покажу до 30 совпадений.</div>
+      </div>
+      <div id="editResults"></div>
+
+      <div id="editForm" class="card hidden">
+        <h2 id="editTitle">Товар</h2>
+        <div id="editMeta" class="hint" style="margin-bottom:8px"></div>
+        <label>Цена поставщика, $</label>
+        <input type="number" id="editPrice" min="0" step="1" inputmode="decimal">
+        <label>Наличие</label>
+        <select id="editStock">
+          <option>В наличии</option>
+          <option>Нет в наличии</option>
+          <option>Под заказ</option>
+        </select>
+        <label>Фото (ссылка)</label>
+        <input type="url" id="editPhoto" placeholder="https://…">
+        <div class="toggle-row">
+          <span class="lbl">Активен (показывается в магазине)</span>
+          <label class="switch"><input type="checkbox" id="editActive"><span class="slider"></span></label>
+        </div>
+        <button class="btn" id="btnSave" onclick="doSaveEdit()">💾 Сохранить</button>
+        <button class="btn secondary" onclick="hideEditForm()">← К поиску</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+const API_URL = 'https://script.google.com/macros/s/AKfycbx0SDBx0MNfx5kfFVNu1gRlyvmq8Rx16N7jbTzdQ1qEaGHa9Mcjhmbh6haZvwmpPcCa/exec';
+const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+const INIT_DATA = tg ? tg.initData : '';
+const CATEGORIES = ['iPhone', 'Apple Watch', 'AirPods', 'iPad', 'MacBook'];
+const OTHER = '__other__';
+
+let catalog = [];
+let currentPreview = null;
+let editRow = null;
+
+function $(id) { return document.getElementById(id); }
+function showError(msg) { const el = $('error'); el.textContent = msg; el.classList.add('show'); }
+function clearError() { $('error').classList.remove('show'); }
+function showOk(msg) { const el = $('ok'); el.textContent = msg; el.classList.add('show'); }
+function clearOk() { $('ok').classList.remove('show'); }
+
+async function api(action, extra) {
+  const body = Object.assign({ action: action, initData: INIT_DATA }, extra || {});
+  const res = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(body),
+  });
+  const text = await res.text();
+  try { return JSON.parse(text); }
+  catch (e) { throw new Error('API вернул не JSON: ' + text.slice(0, 200)); }
+}
+
+function fillSelect(sel, values, withOther) {
+  sel.innerHTML = '';
+  values.forEach(function (v) {
+    const o = document.createElement('option');
+    o.value = v; o.textContent = v;
+    sel.appendChild(o);
+  });
+  if (withOther) {
+    const o = document.createElement('option');
+    o.value = OTHER; o.textContent = '＋ Другое…';
+    sel.appendChild(o);
+  }
+}
+
+function unique(arr) { return Array.from(new Set(arr)); }
+
+function stripParens(model) {
+  return model.replace(/\s*\([^)]*\)\s*/g, ' ').trim().replace(/\s+/g, ' ');
+}
+function parenPart(model) {
+  const m = model.match(/\(([^)]*)\)/);
+  return m ? m[1] : '';
+}
+
+function modelsFor(category) {
+  const models = catalog.filter(function (p) { return p.category === category; })
+    .map(function (p) { return stripParens(p.model); });
+  return unique(models).sort();
+}
+function memoriesFor(category, modelBase) {
+  const rows = catalog.filter(function (p) {
+    return p.category === category && stripParens(p.model) === modelBase;
+  });
+  return unique(rows.map(function (p) { return p.memory; }));
+}
+function colorsFor(category, modelBase, memory) {
+  const rows = catalog.filter(function (p) {
+    return p.category === category && stripParens(p.model) === modelBase && p.memory === memory;
+  });
+  return unique(rows.map(function (p) { return p.color; }));
+}
+
+function onCategoryChange() {
+  const cat = $('addCategory').value;
+  $('simBlock').classList.toggle('hidden', cat !== 'iPhone');
+  $('connBlock').classList.toggle('hidden', cat !== 'iPad');
+  $('memoryLabel').textContent = cat === 'Apple Watch' ? 'Размер' : (cat === 'AirPods' ? 'Память' : 'Память / размер');
+  fillSelect($('addModel'), modelsFor(cat), true);
+  $('addModelOther').classList.add('hidden');
+  onModelChange();
+}
+function onModelChange() {
+  const cat = $('addCategory').value;
+  const modelSel = $('addModel');
+  $('addModelOther').classList.toggle('hidden', modelSel.value !== OTHER);
+  const modelBase = modelSel.value === OTHER ? '' : modelSel.value;
+  fillSelect($('addMemory'), modelBase ? memoriesFor(cat, modelBase) : [], true);
+  $('addMemoryOther').classList.add('hidden');
+  onMemoryChange();
+}
+function onMemoryChange() {
+  const cat = $('addCategory').value;
+  const modelSel = $('addModel');
+  const memSel = $('addMemory');
+  $('addMemoryOther').classList.toggle('hidden', memSel.value === OTHER);
+  const modelBase = modelSel.value === OTHER ? '' : modelSel.value;
+  const memory = memSel.value === OTHER ? '' : memSel.value;
+  fillSelect($('addColor'), (modelBase && memory) ? colorsFor(cat, modelBase, memory) : [], true);
+  $('addColorOther').classList.add('hidden');
+}
+function onColorChange() {
+  $('addColorOther').classList.toggle('hidden', $('addColor').value === OTHER);
+}
+
+function selectedValue(selId, otherId) {
+  const sel = $(selId);
+  if (sel.value === OTHER) return $(otherId).value.trim();
+  return sel.value;
+}
+
+function collectAddProduct() {
+  const cat = $('addCategory').value;
+  let model = selectedValue('addModel', 'addModelOther');
+  if (!model) throw new Error('Укажите модель');
+  if (cat === 'iPhone') model += ' ' + $('addSim').value;
+  if (cat === 'iPad') model += ' ' + $('addConn').value;
+  const memory = cat === 'AirPods' ? '—' : selectedValue('addMemory', 'addMemoryOther');
+  if (!memory) throw new Error('Укажите память/размер');
+  const color = selectedValue('addColor', 'addColorOther');
+  if (!color) throw new Error('Укажите цвет');
+  const price = Number($('addPrice').value);
+  if (isNaN(price) || price < 0 || $('addPrice').value === '') throw new Error('Укажите цену поставщика');
+  return {
+    category: cat, model: model, memory: memory, color: color,
+    price_usd: price, stock: $('addStock').value, photo: $('addPhoto').value.trim(),
+  };
+}
+
+function fmt(n) { return '$' + Number(n).toLocaleString('ru-RU'); }
+
+async function doPreview() {
+  clearError(); clearOk();
+  let product;
+  try { product = collectAddProduct(); }
+  catch (e) { showError(e.message); return; }
+  const btn = $('btnPreview');
+  btn.disabled = true; btn.textContent = 'Проверяю…';
+  try {
+    const res = await api('preview_add', { product: product });
+    if (!res.ok) { showError(res.error || 'Ошибка предпросмотра'); return; }
+    if (res.needs_id) {
+      // MacBook: ID обязателен, показываем карточку с пустым полем ID.
+      currentPreview = { product: product, needsId: true };
+      $('previewBody').innerHTML =
+        '<div class="kv"><span>Модель</span><span>' + esc(product.model) + '</span></div>' +
+        '<div class="kv"><span>Память</span><span>' + esc(product.memory) + '</span></div>' +
+        '<div class="kv"><span>Цвет</span><span>' + esc(product.color) + '</span></div>' +
+        '<div class="kv"><span>Цена</span><span>' + fmt(product.price_usd) + '</span></div>';
+      $('previewWarn').innerHTML = '<div class="warn">Для MacBook укажите ID — партномер Apple, например MDH74.</div>';
+      $('previewId').value = '';
+      $('previewId').placeholder = 'MDH74';
+      $('previewCard').classList.remove('hidden');
+      $('previewCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    currentPreview = { product: product, preview: res.preview };
+    const pv = res.preview;
+    $('previewBody').innerHTML =
+      '<div class="kv"><span>Модель</span><span>' + esc(pv.model) + '</span></div>' +
+      '<div class="kv"><span>Память</span><span>' + esc(pv.memory) + '</span></div>' +
+      '<div class="kv"><span>Цвет</span><span>' + esc(pv.color) + '</span></div>' +
+      '<div class="kv"><span>Цена поставщика</span><span>' + fmt(pv.price_usd) + '</span></div>' +
+      '<div class="kv"><span>Наценка</span><span>' + fmt(pv.markup_usd) + '</span></div>' +
+      '<div class="kv"><span>Цена продажи</span><span>' + fmt(pv.sale_usd) + '</span></div>' +
+      '<div class="kv"><span>Цена в BYN</span><span>' + Number(pv.price_byn).toLocaleString('ru-RU') + ' BYN</span></div>' +
+      '<div class="kv"><span>Наличие</span><span>' + esc(pv.stock) + '</span></div>';
+    let warn = '';
+    if (res.duplicate) warn += '<div class="warn">⚠️ Такой товар уже есть в каталоге: строка ' + res.duplicate.row + ', ID ' + esc(res.duplicate.id) + '. Добавление будет отклонено.</div>';
+    if (res.id_taken) warn += '<div class="warn">⚠️ ID ' + esc(res.id_taken.id) + ' уже занят (строка ' + res.id_taken.row + '). Исправьте ID ниже.</div>';
+    $('previewWarn').innerHTML = warn;
+    $('previewId').value = pv.id;
+    $('previewCard').classList.remove('hidden');
+    $('previewCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    showError('Ошибка связи с API: ' + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Проверить →';
+  }
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+function hidePreview() { $('previewCard').classList.add('hidden'); }
+
+async function doAdd() {
+  clearError();
+  if (!currentPreview) return;
+  const product = Object.assign({}, currentPreview.product);
+  const idVal = $('previewId').value.trim().toUpperCase();
+  if (idVal) product.id = idVal;
+  if (currentPreview.needsId && !idVal) { showError('Для MacBook укажите ID (партномер Apple).'); return; }
+  const btn = $('btnAdd');
+  btn.disabled = true; btn.textContent = 'Добавляю…';
+  try {
+    const res = await api('add_product', { product: product });
+    if (!res.ok) { showError(res.error || 'Не удалось добавить товар'); return; }
+    const a = res.added;
+    $('previewCard').classList.add('hidden');
+    $('addSuccessBody').innerHTML =
+      '<div class="kv"><span>ID</span><span class="mono">' + esc(a.id) + '</span></div>' +
+      '<div class="kv"><span>Товар</span><span>' + esc(a.model) + ' ' + esc(a.memory) + ' ' + esc(a.color) + '</span></div>' +
+      '<div class="kv"><span>Строка в таблице</span><span>' + a.row + '</span></div>' +
+      '<div class="kv"><span>Цена поставщика</span><span>' + fmt(a.price_usd) + '</span></div>' +
+      '<div class="kv"><span>Цена продажи</span><span>' + fmt(a.sale_usd) + '</span></div>';
+    $('addSuccess').classList.remove('hidden');
+    $('addSuccess').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (tg) tg.HapticFeedback && tg.HapticFeedback.notificationOccurred('success');
+    await loadCatalog(); // обновить списки
+  } catch (e) {
+    showError('Ошибка связи с API: ' + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = '✅ Добавить товар';
+  }
+}
+
+function resetAddForm() {
+  $('addSuccess').classList.add('hidden');
+  $('previewCard').classList.add('hidden');
+  $('addPrice').value = '';
+  $('addPhoto').value = '';
+  $('addModelOther').value = '';
+  $('addMemoryOther').value = '';
+  $('addColorOther').value = '';
+  currentPreview = null;
+  onCategoryChange();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+// ---------------- EDIT ----------------
+function onEditSearch() {
+  const q = $('editSearch').value.trim().toLowerCase();
+  const box = $('editResults');
+  hideEditForm();
+  if (q.length < 2) { box.innerHTML = ''; return; }
+  const found = catalog.filter(function (p) {
+    return (p.model + ' ' + p.memory + ' ' + p.color + ' ' + p.id).toLowerCase().indexOf(q) !== -1;
+  }).slice(0, 30);
+  if (!found.length) { box.innerHTML = '<div class="hint">Ничего не найдено.</div>'; return; }
+  box.innerHTML = found.map(function (p) {
+    return '<div class="item" onclick="openEdit(' + p.row + ')">' +
+      '<div class="name">' + esc(p.model) + ' ' + esc(p.memory) + '</div>' +
+      '<div class="meta">' + esc(p.color) + ' · ' + esc(p.id) + ' · строка ' + p.row + '</div>' +
+      '<div class="price">' + fmt(p.price_usd) + ' · ' + esc(p.stock) + (p.active === 'Нет' ? ' · ⛔ неактивен' : '') + '</div>' +
+      '</div>';
+  }).join('');
+}
+
+function openEdit(row) {
+  const p = catalog.find(function (x) { return x.row === row; });
+  if (!p) return;
+  editRow = row;
+  $('editTitle').textContent = p.model + ' ' + p.memory;
+  $('editMeta').textContent = p.color + ' · ' + p.id + ' · строка ' + p.row;
+  $('editPrice').value = p.price_usd;
+  $('editStock').value = p.stock || 'В наличии';
+  $('editPhoto').value = p.photo || '';
+  $('editActive').checked = p.active !== 'Нет';
+  $('editResults').innerHTML = '';
+  $('editForm').classList.remove('hidden');
+  $('editForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function hideEditForm() { $('editForm').classList.add('hidden'); editRow = null; }
+
+async function doSaveEdit() {
+  clearError(); clearOk();
+  if (!editRow) return;
+  const price = Number($('editPrice').value);
+  if (isNaN(price) || price < 0 || $('editPrice').value === '') { showError('Укажите цену'); return; }
+  const fields = {
+    price_usd: price,
+    stock: $('editStock').value,
+    photo: $('editPhoto').value.trim(),
+    active: $('editActive').checked ? 'Да' : 'Нет',
+  };
+  const btn = $('btnSave');
+  btn.disabled = true; btn.textContent = 'Сохраняю…';
+  try {
+    const res = await api('edit_product', { row: editRow, fields: fields });
+    if (!res.ok) { showError(res.error || 'Не удалось сохранить'); return; }
+    showOk('Сохранено: строка ' + editRow + ', ID ' + res.edited.id);
+    hideEditForm();
+    $('editSearch').value = '';
+    await loadCatalog();
+    if (tg) tg.HapticFeedback && tg.HapticFeedback.notificationOccurred('success');
+  } catch (e) {
+    showError('Ошибка связи с API: ' + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = '💾 Сохранить';
+  }
+}
+
+// ---------------- INIT ----------------
+function switchTab(tab) {
+  $('tabAdd').classList.toggle('active', tab === 'add');
+  $('tabEdit').classList.toggle('active', tab === 'edit');
+  $('viewAdd').classList.toggle('hidden', tab !== 'add');
+  $('viewEdit').classList.toggle('hidden', tab !== 'edit');
+  clearError(); clearOk();
+}
+
+async function loadCatalog() {
+  const res = await api('catalog', {});
+  if (!res.ok) throw new Error(res.error || 'Не удалось загрузить каталог');
+  catalog = res.products || [];
+}
+
+function applyPrefill() {
+  const q = new URLSearchParams(window.location.search);
+  const mode = q.get('mode');
+  const model = q.get('model') || '';
+  const memory = q.get('memory') || '';
+  const color = q.get('color') || '';
+  const price = q.get('price') || '';
+  if (mode === 'edit') { switchTab('edit'); return; }
+  if (!model && !memory && !color && !price) return;
+  // Модель: отделить SIM/связь из скобок.
+  const sim = parenPart(model);
+  const base = stripParens(model);
+  // Категория по модели.
+  const low = base.toLowerCase();
+  let cat = 'iPhone';
+  if (low.indexOf('watch') !== -1) cat = 'Apple Watch';
+  else if (low.indexOf('airpods') !== -1) cat = 'AirPods';
+  else if (low.indexOf('ipad') !== -1) cat = 'iPad';
+  else if (low.indexOf('macbook') !== -1) cat = 'MacBook';
+  $('addCategory').value = cat;
+  onCategoryChange();
+  const modelSel = $('addModel');
+  if (Array.from(modelSel.options).some(function (o) { return o.value === base; })) {
+    modelSel.value = base;
+  } else {
+    modelSel.value = OTHER;
+    $('addModelOther').classList.remove('hidden');
+    $('addModelOther').value = base;
+  }
+  if (cat === 'iPhone' && sim) $('addSim').value = '(' + sim + ')';
+  if (cat === 'iPad' && sim) $('addConn').value = '(' + sim + ')';
+  onModelChange();
+  const memSel = $('addMemory');
+  if (memory) {
+    if (Array.from(memSel.options).some(function (o) { return o.value === memory; })) memSel.value = memory;
+    else { memSel.value = OTHER; $('addMemoryOther').classList.remove('hidden'); $('addMemoryOther').value = memory; }
+  }
+  onMemoryChange();
+  const colSel = $('addColor');
+  if (color) {
+    if (Array.from(colSel.options).some(function (o) { return o.value === color; })) colSel.value = color;
+    else { colSel.value = OTHER; $('addColorOther').classList.remove('hidden'); $('addColorOther').value = color; }
+  }
+  if (price) $('addPrice').value = price;
+}
+
+(async function init() {
+  if (tg) {
+    tg.ready();
+    tg.expand();
+    if (tg.setHeaderColor) { try { tg.setHeaderColor('bg_color'); } catch (e) {} }
+    if (tg.setBackgroundColor) { try { tg.setBackgroundColor(tg.backgroundColor || '#ffffff'); } catch (e) {} }
+  }
+  if (!INIT_DATA) {
+    $('noTelegram').classList.add('show');
+  }
+  fillSelect($('addCategory'), CATEGORIES, false);
+  onCategoryChange();
+  try {
+    await loadCatalog();
+    $('loading').classList.add('hidden');
+    $('app').classList.remove('hidden');
+    applyPrefill();
+  } catch (e) {
+    $('loading').classList.add('hidden');
+    showError('Не удалось загрузить каталог: ' + e.message);
+    $('app').classList.remove('hidden');
+  }
+})();
+</script>
+</body>
+</html>
