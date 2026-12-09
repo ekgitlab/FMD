@@ -238,16 +238,25 @@ function clearError() { $('error').classList.remove('show'); }
 function showOk(msg) { const el = $('ok'); el.textContent = msg; el.classList.add('show'); }
 function clearOk() { $('ok').classList.remove('show'); }
 
-async function api(action, extra) {
-  const body = Object.assign({ action: action, initData: INIT_DATA }, extra || {});
-  const res = await fetch(API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(body),
+// API ходит через JSONP (<script>-тег), как клиентский магазин:
+// fetch() из WebView Telegram не проходит из-за 302-редиректа Apps Script,
+// а <script>-тег CORS не касается. Сервер отвечает callback({...}).
+let cbSeq = 0;
+function api(action, extra) {
+  return new Promise(function (resolve, reject) {
+    const cb = 'fmd_admin_cb_' + (++cbSeq) + '_' + Date.now();
+    const params = new URLSearchParams({ action: action, initData: INIT_DATA });
+    if (extra) params.set('payload', JSON.stringify(extra));
+    params.set('callback', cb);
+    params.set('_', String(Date.now()));
+    const script = document.createElement('script');
+    const timer = setTimeout(function () { cleanup(); reject(new Error('Таймаут загрузки (15 c)')); }, 15000);
+    window[cb] = function (data) { cleanup(); resolve(data); };
+    script.onerror = function () { cleanup(); reject(new Error('Load failed')); };
+    function cleanup() { clearTimeout(timer); delete window[cb]; script.remove(); }
+    script.src = API_URL + '?' + params.toString();
+    document.head.appendChild(script);
   });
-  const text = await res.text();
-  try { return JSON.parse(text); }
-  catch (e) { throw new Error('API вернул не JSON: ' + text.slice(0, 200)); }
 }
 
 function fillSelect(sel, values, withOther) {
@@ -330,13 +339,32 @@ function selectedValue(selId, otherId) {
   return sel.value;
 }
 
+/** '44MM' -> '44 mm', '256GB' -> '256 GB', '1TB' -> '1 TB' — как в таблице. */
+function normalizeMemoryDisplay_(memory) {
+  let m = String(memory || '').trim();
+  let mm = m.match(/^(\d+)\s*mm$/i);
+  if (mm) return mm[1] + ' mm';
+  let gb = m.match(/^(\d+)\s*(GB|TB)$/i);
+  if (gb) return gb[1] + ' ' + gb[2].toUpperCase();
+  let comb = m.match(/^(\d+)\s*\/\s*(\d+)\s*(GB|TB)$/i);
+  if (comb) return comb[1] + '/' + comb[2] + ' ' + comb[3].toUpperCase();
+  return m;
+}
+
+/** Сравнение без учёта регистра и пробелов: '44MM' совпадёт с '44 mm'. */
+function sameLoose_(a, b) {
+  return String(a || '').toLowerCase().replace(/[\s\/]/g, '') ===
+    String(b || '').toLowerCase().replace(/[\s\/]/g, '');
+}
+
 function collectAddProduct() {
   const cat = $('addCategory').value;
   let model = selectedValue('addModel', 'addModelOther');
   if (!model) throw new Error('Укажите модель');
   if (cat === 'iPhone') model += ' ' + $('addSim').value;
   if (cat === 'iPad') model += ' ' + $('addConn').value;
-  const memory = cat === 'AirPods' ? '—' : selectedValue('addMemory', 'addMemoryOther');
+  const memory = cat === 'AirPods' ? '—'
+    : normalizeMemoryDisplay_(selectedValue('addMemory', 'addMemoryOther'));
   if (!memory) throw new Error('Укажите память/размер');
   const color = selectedValue('addColor', 'addColorOther');
   if (!color) throw new Error('Укажите цвет');
@@ -553,8 +581,9 @@ function applyPrefill() {
   $('addCategory').value = cat;
   onCategoryChange();
   const modelSel = $('addModel');
-  if (Array.from(modelSel.options).some(function (o) { return o.value === base; })) {
-    modelSel.value = base;
+  const modelOpt = Array.from(modelSel.options).find(function (o) { return sameLoose_(o.value, base); });
+  if (modelOpt) {
+    modelSel.value = modelOpt.value;
   } else {
     modelSel.value = OTHER;
     $('addModelOther').classList.remove('hidden');
@@ -565,13 +594,15 @@ function applyPrefill() {
   onModelChange();
   const memSel = $('addMemory');
   if (memory) {
-    if (Array.from(memSel.options).some(function (o) { return o.value === memory; })) memSel.value = memory;
+    const memOpt = Array.from(memSel.options).find(function (o) { return sameLoose_(o.value, memory); });
+    if (memOpt) memSel.value = memOpt.value;
     else { memSel.value = OTHER; $('addMemoryOther').classList.remove('hidden'); $('addMemoryOther').value = memory; }
   }
   onMemoryChange();
   const colSel = $('addColor');
   if (color) {
-    if (Array.from(colSel.options).some(function (o) { return o.value === color; })) colSel.value = color;
+    const colOpt = Array.from(colSel.options).find(function (o) { return sameLoose_(o.value, color); });
+    if (colOpt) colSel.value = colOpt.value;
     else { colSel.value = OTHER; $('addColorOther').classList.remove('hidden'); $('addColorOther').value = color; }
   }
   if (price) $('addPrice').value = price;
