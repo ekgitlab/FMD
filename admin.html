@@ -112,6 +112,7 @@
     <div class="tabs">
       <button class="tab active" id="tabAdd" onclick="switchTab('add')">➕ Добавить</button>
       <button class="tab" id="tabEdit" onclick="switchTab('edit')">✏️ Редактировать</button>
+      <button class="tab hidden" id="tabAddAll" onclick="switchTab('addAll')">📋 Списком</button>
     </div>
 
     <!-- ============ ADD ============ -->
@@ -219,6 +220,17 @@
         <button class="btn secondary" onclick="hideEditForm()">← К поиску</button>
       </div>
     </div>
+
+    <!-- ============ ADD ALL ============ -->
+    <div id="viewAddAll" class="hidden">
+      <div class="card">
+        <h2>Добавить товары <span id="addAllCount" class="hint"></span></h2>
+        <div class="hint">Цены можно поправить прямо здесь, потом добавить по одному или все сразу. Добавленные позиции помечаются галочкой.</div>
+        <div id="addAllList" style="margin-top:12px"><div class="hint">Загружаю партию…</div></div>
+      </div>
+      <button class="btn" id="btnAddAll" onclick="doAddAll()">✅ Добавить все</button>
+      <button class="btn secondary" onclick="switchTab('add')">← К форме добавления</button>
+    </div>
   </div>
 
 <script>
@@ -231,6 +243,8 @@ const OTHER = '__other__';
 let catalog = [];
 let currentPreview = null;
 let editRow = null;
+let currentBatch = '';
+let addAllItems = []; // [{model, memory, color, price_usd, status, note, addedId}]
 
 function $(id) { return document.getElementById(id); }
 function showError(msg) { const el = $('error'); el.textContent = msg; el.classList.add('show'); }
@@ -480,6 +494,137 @@ function resetAddForm() {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+// ---------------- ADD ALL ----------------
+function categoryFromModel_(model) {
+  const low = stripParens(model).toLowerCase();
+  if (low.indexOf('watch') !== -1) return 'Apple Watch';
+  if (low.indexOf('airpods') !== -1) return 'AirPods';
+  if (low.indexOf('ipad') !== -1) return 'iPad';
+  if (low.indexOf('macbook') !== -1) return 'MacBook';
+  return 'iPhone';
+}
+
+async function loadAddBatch(batchId) {
+  const res = await api('get_add_batch', { batch: batchId });
+  if (!res.ok) throw new Error(res.error || 'Не удалось загрузить партию');
+  addAllItems = (res.items || []).map(function (it) {
+    return { model: it.model, memory: it.memory, color: it.color,
+      price_usd: it.price_usd, status: 'pending', note: '', addedId: '' };
+  });
+  renderAddAll();
+}
+
+/** Перенести отредактированные цены из полей ввода обратно в addAllItems. */
+function syncAddAllPrices_() {
+  addAllItems.forEach(function (it, i) {
+    const input = $('addAllPrice' + i);
+    if (!input || it.status !== 'pending') return;
+    const v = Number(input.value);
+    if (!isNaN(v) && v >= 0 && input.value !== '') it.price_usd = v;
+  });
+}
+
+function renderAddAll() {
+  syncAddAllPrices_();
+  const pending = addAllItems.filter(function (it) { return it.status === 'pending'; }).length;
+  $('addAllCount').textContent = addAllItems.length
+    ? '· осталось ' + pending + ' из ' + addAllItems.length : '';
+  if (!addAllItems.length) {
+    $('addAllList').innerHTML = '<div class="hint">В этой партии ничего не осталось — всё уже добавлено.</div>';
+    $('btnAddAll').classList.add('hidden');
+    return;
+  }
+  $('addAllList').innerHTML = addAllItems.map(function (it, i) {
+    let badge = '';
+    if (it.status === 'done') badge = ' ✅ добавлено' + (it.addedId ? ' · ' + esc(it.addedId) : '');
+    if (it.status === 'error') badge = ' ⚠️ ' + esc(it.note || 'ошибка');
+    const dis = it.status === 'done' ? 'disabled' : '';
+    return '<div class="item">' +
+      '<div class="name">' + esc(it.model) + ' ' + esc(it.memory) + '</div>' +
+      '<div class="meta">' + esc(it.color) + badge + '</div>' +
+      '<div class="row" style="margin-top:8px"><div><label>Цена поставщика, $</label>' +
+      '<input type="number" id="addAllPrice' + i + '" min="0" step="1" inputmode="decimal" value="' + it.price_usd + '" ' + dis + '></div>' +
+      '<div style="display:flex;align-items:flex-end"><button class="btn secondary" style="margin-top:0" onclick="doAddOne(' + i + ')" ' + dis + '>Добавить</button></div></div>' +
+      '</div>';
+  }).join('');
+  $('btnAddAll').classList.toggle('hidden', pending === 0);
+}
+
+/** Товар для add_product из позиции партии. Память — в формат таблицы. */
+function productFromBatchItem_(it, price) {
+  return {
+    category: categoryFromModel_(it.model),
+    model: it.model,
+    memory: normalizeMemoryDisplay_(it.memory),
+    color: it.color,
+    price_usd: price,
+    stock: 'В наличии',
+    photo: '',
+  };
+}
+
+async function addAllItem_(i, price) {
+  const it = addAllItems[i];
+  const product = productFromBatchItem_(it, price);
+  const res = await api('add_product', { product: product, batch: currentBatch });
+  if (!res.ok) { it.status = 'error'; it.note = res.error || 'не удалось добавить'; return false; }
+  it.status = 'done';
+  it.addedId = res.added ? res.added.id : '';
+  if (tg) tg.HapticFeedback && tg.HapticFeedback.notificationOccurred('success');
+  await loadCatalog();
+  return true;
+}
+
+async function doAddOne(i) {
+  const it = addAllItems[i];
+  if (!it || it.status !== 'pending') return;
+  const input = $('addAllPrice' + i);
+  const price = Number(input.value);
+  if (isNaN(price) || price < 0 || input.value === '') { showError('Укажите цену для: ' + it.model); return; }
+  clearError();
+  input.disabled = true;
+  try {
+    const ok = await addAllItem_(i, price);
+    if (!ok) showError(it.note || 'Не удалось добавить товар');
+  } catch (e) {
+    showError('Ошибка связи с API: ' + e.message);
+  } finally {
+    renderAddAll();
+  }
+}
+
+async function doAddAll() {
+  clearError(); clearOk();
+  const btn = $('btnAddAll');
+  btn.disabled = true; btn.textContent = 'Добавляю…';
+  let done = 0, failed = 0;
+  try {
+    for (let i = 0; i < addAllItems.length; i++) {
+      const it = addAllItems[i];
+      if (it.status !== 'pending') continue;
+      const input = $('addAllPrice' + i);
+      const price = Number(input.value);
+      if (isNaN(price) || price < 0 || input.value === '') {
+        it.status = 'error'; it.note = 'укажите цену'; failed++;
+        renderAddAll();
+        continue;
+      }
+      let ok = false;
+      try { ok = await addAllItem_(i, price); }
+      catch (e) { it.status = 'error'; it.note = 'Ошибка связи: ' + e.message; }
+      if (ok) done++; else failed++;
+      renderAddAll();
+    }
+    if (done) showOk('Добавлено товаров: ' + done + (failed ? ', не добавлено: ' + failed : ''));
+    else if (failed) showError('Не удалось добавить товары — смотрите пометки в списке.');
+  } catch (e) {
+    showError('Ошибка связи с API: ' + e.message);
+  } finally {
+    btn.disabled = false; btn.textContent = '✅ Добавить все';
+    renderAddAll();
+  }
+}
+
 // ---------------- EDIT ----------------
 function onEditSearch() {
   const q = $('editSearch').value.trim().toLowerCase();
@@ -548,8 +693,10 @@ async function doSaveEdit() {
 function switchTab(tab) {
   $('tabAdd').classList.toggle('active', tab === 'add');
   $('tabEdit').classList.toggle('active', tab === 'edit');
+  $('tabAddAll').classList.toggle('active', tab === 'addAll');
   $('viewAdd').classList.toggle('hidden', tab !== 'add');
   $('viewEdit').classList.toggle('hidden', tab !== 'edit');
+  $('viewAddAll').classList.toggle('hidden', tab !== 'addAll');
   clearError(); clearOk();
 }
 
@@ -562,6 +709,15 @@ async function loadCatalog() {
 function applyPrefill() {
   const q = new URLSearchParams(window.location.search);
   const mode = q.get('mode');
+  if (mode === 'add_all') {
+    const batch = q.get('batch') || '';
+    if (!batch) { showError('Не указан номер партии (batch)'); return; }
+    currentBatch = batch;
+    $('tabAddAll').classList.remove('hidden');
+    switchTab('addAll');
+    loadAddBatch(batch).catch(function (e) { showError('Не удалось загрузить партию: ' + e.message); });
+    return;
+  }
   const model = q.get('model') || '';
   const memory = q.get('memory') || '';
   const color = q.get('color') || '';
